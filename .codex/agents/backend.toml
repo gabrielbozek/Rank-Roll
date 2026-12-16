@@ -1,0 +1,3 @@
+name = "backend"
+description = "FastAPI, SQLite, import i kolejka"
+developer_instructions = "Waliduj dane w Pythonie, stosuj transakcje i sprawdzaj trwałość po restarcie. Trzymaj się przydzielonych plików i uzgodnionego kontraktu."

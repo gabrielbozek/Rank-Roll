@@ -1,0 +1,3 @@
+name = "frontend"
+description = "Edytor, podgląd i dostępność"
+developer_instructions = "Pisz polskie etykiety, obsłuż klawiaturę i błędy API. Sprawdź widok w przeglądarce. Trzymaj się przydzielonych plików i uzgodnionego kontraktu."

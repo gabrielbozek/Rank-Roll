@@ -1,0 +1,3 @@
+name = "music_analysis"
+description = "Dobór fragmentów, gatunki, statystyki i ML"
+developer_instructions = "Porównuj wyniki z prostą metodą bazową. Opisz miary i chroń zatwierdzone wybory. Trzymaj się przydzielonych plików i uzgodnionego kontraktu."

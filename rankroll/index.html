@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rank &amp; Roll · Montaż</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#11141b;color:#f4f4f7;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:28px}
+header,.row,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+h1{font-size:26px;letter-spacing:-1px;margin:0} b,a{color:#adf7ce}
+h2{font-size:18px;margin:0 0 16px}
+small,p,summary,label{color:#b7c0ce}p{margin:8px 0}
+button,.button,input{font:inherit;color:inherit;border:1px solid #444c5b;border-radius:9px;padding:10px 15px;background:#272e3b}
+button,.button,summary{cursor:pointer}button:hover,.button:hover{border-color:#adf7ce}
+button:disabled{opacity:.5;cursor:default}
+.primary{background:#adf7ce;color:#10271d;font-weight:700}
+section{display:grid;grid-template-columns: minmax(240px,1fr) 2.25fr;gap:28px;margin:20px 0}
+aside,article,footer{background:#1b202b;border:1px solid #313948;border-radius:16px;padding:20px}
+aside button{text-align:left;width:100%;margin-bottom:10px;overflow-wrap:anywhere}
+aside button[aria-current=true]{border-color:#adf7ce;background:#213b36}
+video{display:block;width:100%;background:#090c11;aspect-ratio:16/9;border-radius:9px;margin-bottom:16px}
+input{display:block;width:130px;margin:5px 0 12px;color:white}
+details,#result{margin-top:18px;overflow-wrap:anywhere}
+#notice{min-height:25px;margin-top:20px;color:#adf7ce}
+#notice.error{color:#ffb6a4}
+@media(max-width:780px){section{grid-template-columns:1fr}main{padding:14px}}
+</style>
+<main>
+<header><h1>Rank <b>&amp;</b> Roll</h1>
+<div class="row"><button id="demo">Wczytaj demo</button><button id="open">Importuj CSV</button>
+<input hidden type="file" id="file" accept=".csv" style="display:none"></div></header>
+<div id="notice" role="status" aria-live="polite"></div>
+<section>
+<aside><h2>Kolejność filmu</h2><div id="list"></div></aside>
+<article>
+<video id="player" controls preload="metadata"></video>
+<form id="editor">
+<div class="row">
+<label>Początek (s)<input id="start" type="number" min="0" step=".001" required></label>
+<label>Długość (s)<input id="duration" type="number" min=".034" step=".001" required></label>
+<small id="length"></small></div>
+<div class="row"><button type="button" id="preview">▶ Odtwórz fragment</button>
+<button id="save">Zapisz fragment</button></div>
+</form>
+</article>
+</section>
+<footer><div><small>Czas filmu po zapisie</small><h2 id="total"></h2></div>
+<button class="primary" id="render">Generuj MP4</button></footer>
+<div id="result" hidden><video id="movie" controls></video><a id="download">Pobierz MP4</a><p id="path"></p></div>
+<details><summary>Foldery i format CSV</summary><p id="folders"></p>
+<p>CSV w UTF-8 z kolumnami rank,artist,title,version,source. Ścieżki względem folderu mediów.
+<a href="/demo.csv">Pobierz przykładowy CSV</a></p>
+<p>Przed dużym eksportem sprawdź wolne miejsce także w Windows.</p></details>
+</main>
+<script>
+const byId = id => document.getElementById(id)
+const player = byId('player'), start = byId('start'), duration = byId('duration')
+let project, selected, stopAt, busy = false, dirty = false
+function message(text, error=false) {
+  byId('notice').textContent = text
+  byId('notice').className = error ? 'error' : ''
+}
+async function request(url, body) {
+  const options = body === undefined ? {} : {
+    method:'POST', headers:{'X-Rank-Roll':'1','Content-Type':'application/json'},
+    body:body instanceof Blob ? body : JSON.stringify(body)
+  }
+  const response = await fetch(url,options)
+  const data = await response.json()
+  if (!response.ok) throw Error(typeof data.detail==='string' ? data.detail : 'Sprawdź dane formularza.')
+  return data
+}
+function controls() {
+  for (const element of document.querySelectorAll('button,form input')) {
+    element.disabled = busy || (!selected && !['open','demo'].includes(element.id))
+  }
+  byId('render').disabled = busy || dirty || !selected
+}
+async function task(action) {
+  if (busy) return
+  busy=true
+  controls()
+  try { await action() } catch(error) { message(error.message,true) }
+  finally { busy=false; controls() }
+}
+function select(clip) {
+  selected=clip
+  dirty=false
+  stopAt=null
+  player.src='/api/source/'+clip.rank+'?v='+project.revision
+  player.onloadedmetadata=()=>{player.currentTime=clip.start_ms/1000}
+  start.value=clip.start_ms/1000
+  duration.value=clip.duration_ms/1000
+  byId('length').textContent='Źródło · '+clip.source_duration_ms/1000+' s'
+  for (const button of byId('list').children) button.ariaCurrent=String(+button.value===clip.rank)
+  controls()
+}
+function canLeave() { return !dirty || confirm('Porzucić niezapisane zmiany fragmentu?') }
+function show(data, rank) {
+  byId('movie').pause()
+  byId('result').hidden=true
+  project=data
+  byId('folders').textContent='Media '+(data.available?'':'(brak) ')+data.media+' · Eksporty '+data.exports
+  byId('list').replaceChildren()
+  byId('total').textContent=data.total_ms/1000+' s'
+  for (const clip of data.clips) {
+    const button=document.createElement('button')
+    button.value=clip.rank
+    button.textContent=clip.rank+'. '+clip.title
+    const info=document.createElement('small')
+    info.textContent=clip.artist+' · '+clip.duration_ms/1000+' s'
+    button.append(document.createElement('br'),info)
+    button.onclick=()=>{if(canLeave()){select(clip);message('Wybrano miejsce '+clip.rank)}}
+    byId('list').append(button)
+  }
+  if (data.clips.length) select(data.clips.find(c=>c.rank===rank)||data.clips[0])
+  message(data.clips.length ? 'Wczytano nagrania: '+data.clips.length : 'Wczytaj demo lub wybierz plik CSV, aby rozpocząć montaż.')
+}
+function upload(file) {
+  if (canLeave()) task(async()=>{
+    message('Sprawdzam źródła…')
+    const csv = file ?? await (await fetch('/demo.csv')).blob()
+    show(await request('/api/import',csv))
+    byId('result').hidden=true
+  })
+}
+byId('demo').onclick=()=>upload()
+byId('open').onclick=()=>byId('file').click()
+byId('file').onchange=event=>{if(event.target.files.length) upload(event.target.files[0]);event.target.value=''}
+byId('editor').oninput=()=>{dirty=true;controls();message('Zapisz zmiany przed eksportem.')}
+byId('editor').onsubmit=event=>{
+  event.preventDefault()
+  task(async()=>{
+    show(await request('/api/save',{revision:project.revision,rank:selected.rank,
+      start_ms:Math.round(start.valueAsNumber*1000),duration_ms:Math.round(duration.valueAsNumber*1000)}),selected.rank)
+    message('Zapisano fragment · miejsce '+selected.rank)
+  })
+}
+byId('preview').onclick=async()=>{
+  if (!byId('editor').reportValidity()) return
+  if (start.valueAsNumber+duration.valueAsNumber > selected.source_duration_ms/1000) {
+    message('Fragment wykracza poza źródło. Skróć go lub przesuń początek.',true)
+    return
+  }
+  player.currentTime=start.valueAsNumber
+  stopAt=start.valueAsNumber+duration.valueAsNumber
+  try {await player.play()} catch {message('Przeglądarka nie odtwarza źródła. Sprawdź plik i kodeki.',true)}
+}
+player.onerror=()=>message('Nie można odtworzyć źródła. Odśwież stronę i sprawdź format pliku.',true)
+function checkEnd() {
+  if (stopAt===null || player.paused) return
+  if (player.currentTime>=stopAt) {player.pause();stopAt=null}
+  else requestAnimationFrame(checkEnd)
+}
+player.onplay=checkEnd
+byId('render').onclick=()=>task(async()=>{
+  player.pause()
+  message('Generuję MP4 na procesorze…')
+  const film=await request('/api/export',{revision:project.revision})
+  byId('movie').src='/files/'+film.name
+  byId('download').href='/files/'+film.name+'?download=true'
+  byId('path').textContent=film.path+' · '+(film.size/1e6).toFixed(2)+' MB'
+  byId('result').hidden=false
+  message('Film gotowy. Odtwórz lub pobierz go poniżej.')
+})
+task(async()=>show(await request('/api/state')))
+</script>
+</html>
